@@ -123,12 +123,57 @@
         <div><h1>Voice Lab</h1><p>Create your own voices: build one from any voice for free, clone your own voice, or design a brand-new voice from a description.</p></div>
       </header>
       <div class="tabs">
-        <button class="tab active" data-tab="build">🎛️ Voice Designer <span class="pill ok">Free</span></button>
+        <button class="tab active" data-tab="pro">🎙 Pro voice studio <span class="pill ok">Best quality</span></button>
+        <button class="tab" data-tab="build">🎛️ Voice Designer <span class="pill ok">Free</span></button>
         <button class="tab" data-tab="clone">🎤 Clone my voice <span class="pill ok">Free</span></button>
         <button class="tab" data-tab="describe">🪄 Design from description <span class="pill">ElevenLabs</span></button>
       </div>
 
-      <div class="tab-body" id="tab-build">
+      <div class="tab-body" id="tab-pro">
+        <div class="pro-top card">
+          <div class="pro-steps"><span class="ps on" data-step="1">1 · Voice</span><span class="ps" data-step="2">2 · Mic check</span><span class="ps" data-step="3">3 · Record takes</span><span class="ps" data-step="4">4 · Build &amp; test</span></div>
+          <div class="row-inline"><select id="proPick" style="width:auto"></select><button class="btn small danger" id="proDel" title="Delete this voice profile and its recordings">🗑</button></div>
+        </div>
+
+        <div class="card pro-new" id="proNew">
+          <h3>Create your own voice: studio quality</h3>
+          <p class="muted small">You'll record about 9–12 short sentences in different moods (2–3 minutes in total). The app scores every take, uses the best ones, tests several versions of your voice and keeps the one that sounds most like you.</p>
+          <div class="row2">
+            <div><label class="lbl">Voice name</label><input id="proName" placeholder="e.g. My Voice" /></div>
+            <div><label class="lbl">Language you'll record in</label><select id="proLang">
+              <option value="ml">Malayalam</option><option value="en">English</option><option value="hi">Hindi</option><option value="ta">Tamil</option><option value="te">Telugu</option><option value="kn">Kannada</option><option value="bn">Bengali</option><option value="mr">Marathi</option><option value="gu">Gujarati</option><option value="pa">Punjabi</option><option value="es">Spanish</option><option value="fr">French</option><option value="de">German</option><option value="ar">Arabic</option>
+            </select></div>
+          </div>
+          <label class="check consent"><input type="checkbox" id="proConsent" /> This is my own voice, or the speaker has agreed to have their voice cloned.</label>
+          <button class="btn primary big" id="proCreate">Start →</button>
+          <div class="tips-mini">
+            <b>For the best clone:</b> quiet room with soft furnishings (no echo) · phone or USB mic about a hand-width from your mouth · speak the way you want the voice to sound · same mic and distance for every take.
+          </div>
+        </div>
+
+        <div class="card hidden" id="proMic">
+          <h3>Mic check</h3>
+          <p class="muted small">Click Test, stay <b>silent for 2 seconds</b>, then say a sentence normally. The app measures your room noise and level.</p>
+          <div class="meter"><div class="meter-bar" id="meterBar"></div><span id="meterDb">–∞ dB</span></div>
+          <div class="row-inline" style="margin-top:10px"><button class="btn" id="micTest">🎤 Test mic (6 s)</button><span id="micResult" class="small"></span></div>
+        </div>
+
+        <div class="card hidden" id="proTakes">
+          <div class="out-head"><h3 style="margin:0">Record your takes</h3><span id="proProgress" class="muted small"></span></div>
+          <p class="muted small">Read each line naturally, in the mood shown. If you say something different, fix the text so it matches what you said. Takes below 55 points aren't used.</p>
+          <div id="takeList" class="take-list"></div>
+          <button class="btn small" id="takeAdd">+ Add my own sentence</button>
+        </div>
+
+        <div class="card hidden" id="proBuild">
+          <h3>Build &amp; test</h3>
+          <p class="muted small">Tests up to 3 versions of your voice per engine and keeps the one whose voiceprint matches your recordings best. Takes 1–5 minutes.</p>
+          <button class="btn primary big" id="proBuildBtn">🧬 Build my voice</button>
+          <div id="proResult"></div>
+        </div>
+      </div>
+
+      <div class="tab-body hidden" id="tab-build">
         <div class="lab-grid">
           <div class="card">
             <label class="lbl">Voice name</label>

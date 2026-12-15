@@ -93,6 +93,34 @@ def prep_ref(path, text):
     return ref_cache[key]
 
 
+CB_URL = os.environ.get("CHATTERBOX_URL", "http://127.0.0.1:5174")
+
+
+def cb_embed(paths):
+    """Voiceprints come from the Expressive helper (it has the speaker-recognition model)."""
+    import urllib.request
+    req = urllib.request.Request(f"{CB_URL}/embed", data=json.dumps({"wavs": paths}).encode(), headers={"Content-Type": "application/json"})
+    return json.load(urllib.request.urlopen(req, timeout=120))
+
+
+def make_sim_fn(ref_all, sr):
+    try:
+        target = np.asarray(cb_embed(ref_all)["speaker"], dtype=np.float32)
+    except Exception as e:  # helper not running: skip the drift check rather than fail
+        log(f"voice check unavailable: {e}")
+        return None
+    import tempfile
+
+    def sim(x):
+        with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
+            sf.write(f.name, x, sr)
+        try:
+            return float(np.asarray(cb_embed([f.name])["embeds"][0]) @ target)
+        finally:
+            os.unlink(f.name)
+    return sim
+
+
 def synth(req):
     from f5_tts.infer.utils_infer import infer_process
     m = load()
@@ -107,7 +135,8 @@ def synth(req):
         return np.asarray(wav, dtype=np.float32)
 
     units = [u for u in req["units"] if u["text"].strip()]
-    audio, segs, report = qa.render(units, gen, sr, int(req.get("seed", 1234)), retries=int(req.get("retries", 2)))
+    sim_fn = make_sim_fn(req.get("ref_all") or [req["ref"]], sr) if req.get("check_voice") else None
+    audio, segs, report = qa.render(units, gen, sr, int(req.get("seed", 1234)), retries=int(req.get("retries", 2)), sim_fn=sim_fn)
     sf.write(req["out"], audio, sr, subtype="PCM_16")
     return {"ok": True, "sr": sr, "seconds": round(len(audio) / sr, 2), "segments": segs, "qa": report}
 

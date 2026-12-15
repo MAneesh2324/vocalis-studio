@@ -81,17 +81,79 @@ def trim(x, sr, thr=0.01):
     return x[a:b]
 
 
-def set_conds(m, name, ref, exaggeration):
+# ---- Voiceprints: a small speaker-recognition network (shipped with Chatterbox) turns any clip into a
+# 256-number fingerprint. Same voice → high cosine similarity. Used to score takes, average identity
+# across all of a user's recordings, and catch generated sentences that drift away from the voice.
+_ve = {}
+
+
+def voice_encoder():
+    if "ve" not in _ve:
+        from huggingface_hub import hf_hub_download
+        from safetensors.torch import load_file
+        from chatterbox.models.voice_encoder import VoiceEncoder
+        ve = VoiceEncoder()
+        ve.load_state_dict(load_file(hf_hub_download("ResembleAI/chatterbox", "ve.safetensors")))
+        _ve["ve"] = ve.to("cpu").eval()
+    return _ve["ve"]
+
+
+def load16k(path_or_wav, sr=None):
+    import librosa
+    if isinstance(path_or_wav, str):
+        y, _ = librosa.load(path_or_wav, sr=16000, mono=True)
+        return y
+    return librosa.resample(np.asarray(path_or_wav, dtype=np.float32), orig_sr=sr, target_sr=16000) if sr != 16000 else path_or_wav
+
+
+def embed(wavs, sr=None):
+    """L2-normalised voiceprints for a list of file paths or arrays (arrays need sr)."""
+    ys = [load16k(w, sr) for w in wavs]
+    ys = [y if len(y) > 8000 else np.pad(y, (0, 8000 - len(y))) for y in ys]
+    return voice_encoder().embeds_from_wavs(ys, 16000)
+
+
+def speaker_embed(paths):
+    e = embed(paths).mean(axis=0)
+    return e / np.linalg.norm(e)
+
+
+def analyze(path):
+    """Recording quality for a take: how loud, how noisy, clipped or not, how much actual speech."""
+    import librosa
+    y, sr = librosa.load(path, sr=16000, mono=True)
+    if not len(y):
+        return {"duration": 0}
+    f = 320  # 20 ms frames
+    fr = y[: len(y) // f * f].reshape(-1, f)
+    rms = 20 * np.log10(np.sqrt(np.mean(fr ** 2, axis=1)) + 1e-9)
+    noise = float(np.percentile(rms, 10))
+    speech_frames = rms > max(noise + 12, -45)
+    speech_lvl = float(np.percentile(rms[speech_frames], 70)) if speech_frames.any() else noise
+    peak = float(20 * np.log10(np.max(np.abs(y)) + 1e-9))
+    clip = float(np.mean(np.abs(y) > 0.985) * 100)
+    out = {"duration": round(len(y) / sr, 2), "speech_sec": round(float(speech_frames.mean() * len(y) / sr), 2),
+           "noise_db": round(noise, 1), "speech_db": round(speech_lvl, 1), "snr_db": round(speech_lvl - noise, 1),
+           "peak_db": round(peak, 1), "clip_pct": round(clip, 3)}
+    out["embed"] = embed([y], 16000)[0].round(5).tolist() if out["speech_sec"] > 1.0 else None
+    return out
+
+
+def set_conds(m, name, ref, exaggeration, ref_all=None):
     """Point the model at a voice. Built-in voice when ref is None; otherwise a cached clone of ref."""
     if not ref:
         m.conds = default_conds[name]
         return
-    key = (name, ref, os.path.getmtime(ref))
+    key = (name, ref, os.path.getmtime(ref), tuple(ref_all or ()))
     if key not in cond_cache:
         if name == "turbo":
             m.prepare_conditionals(ref, exaggeration=exaggeration, norm_loudness=True)
         else:
             m.prepare_conditionals(ref, exaggeration=exaggeration)
+        if ref_all and len(ref_all) > 1:
+            # Identity from ALL the user's takes, not just the one reference clip: more stable voice.
+            spk = torch.from_numpy(speaker_embed(ref_all)).float().view(1, -1)
+            m.conds.t3.speaker_emb = spk.to(m.conds.t3.speaker_emb.device, m.conds.t3.speaker_emb.dtype)
         cond_cache[key] = m.conds
     m.conds = cond_cache[key]
 
@@ -106,7 +168,8 @@ def synth(req):
     cfg = float(req.get("cfg", 0.5))
     temp = float(req.get("temperature", 0.8))
     ref = req.get("ref") or None
-    set_conds(m, name, ref, ex)
+    ref_all = req.get("ref_all") or None
+    set_conds(m, name, ref, ex, ref_all)
     sr = m.sr
 
     def gen(text):
@@ -120,7 +183,9 @@ def synth(req):
         return wav.squeeze(0).cpu().numpy().astype(np.float32)
 
     units = [u for u in req["units"] if u["text"].strip()]
-    audio, segs, report = qa.render(units, gen, sr, int(req.get("seed", 1234)), retries=int(req.get("retries", 2)))
+    target = speaker_embed(ref_all or [ref]) if ref and req.get("check_voice", True) else None
+    sim_fn = (lambda x: float(embed([x], sr)[0] @ target)) if target is not None else None
+    audio, segs, report = qa.render(units, gen, sr, int(req.get("seed", 1234)), retries=int(req.get("retries", 2)), sim_fn=sim_fn)
     sf.write(req["out"], audio, sr, subtype="PCM_16")
     return {"ok": True, "sr": sr, "seconds": round(len(audio) / sr, 2), "model": name, "segments": segs, "qa": report}
 
@@ -146,6 +211,11 @@ class H(BaseHTTPRequestHandler):
         try:
             n = int(self.headers.get("Content-Length", 0))
             req = json.loads(self.rfile.read(n) or b"{}")
+            if self.path.startswith("/embed"):
+                e = embed(req["wavs"])
+                return self._send(200, {"embeds": e.round(5).tolist(), "speaker": (e.mean(0) / np.linalg.norm(e.mean(0))).round(5).tolist()})
+            if self.path.startswith("/analyze"):
+                return self._send(200, analyze(req["wav"]))
             if self.path.startswith("/tts"):
                 t = time.time()
                 with LOCK:

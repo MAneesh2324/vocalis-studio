@@ -31,6 +31,12 @@ AI4Bharat's models are free, but each user has to accept their terms once:
 ## What's inside
 - **Text to Speech**: script editor, voice picker, speed, pitch, 12 voice effects (robot, monster, chipmunk, radio, ghost…), MP3/WAV export, YouTube loudness (−14 LUFS).
 - **Voice Library**: browse, filter, preview and favorite every voice.
+- **🎙 Pro voice studio** (Voice Lab): the best way to clone your own voice.
+  - **Mic check:** live level meter, plus room noise and clarity measured before you start.
+  - **Guided takes:** 9–10 sentences in three moods (Normal, Excited, Calm), ready-made in Malayalam, English and Hindi, or type your own in any language.
+  - **Instant scoring:** every take is scored 0–100 for noise, loudness, distortion and consistency with your other takes, with plain advice ("move back from the mic").
+  - **Build & test:** uses all your good takes (identity averaged across them), test-generates up to 3 candidate voices per engine and keeps the one with the highest **voice match** (a speaker-recognition voiceprint; the same person scores ≈ 90%+).
+  - **Result:** a Malayalam/Indian-language voice (IndicF5) **and** an English + 22-language voice (Chatterbox) from one session, each with a **Mood** selector. While generating, sentences that drift away from your voice are re-recorded automatically.
 - **Voice Lab**: create your own voices:
   - *Voice Designer* (free): base voice + pitch + speed + effect + speaking style, saved under a name. 12 quick recipes included (Movie Trailer, Robot Buddy, Monster, Ghost…).
   - *Clone my voice*: **free on this Mac** (Chatterbox, 10–30 s of audio) or via ElevenLabs (key, 1–3 min). Record in the browser or upload files. Only clone voices you have the right to use.

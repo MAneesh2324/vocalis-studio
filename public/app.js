@@ -52,7 +52,7 @@ function go(page) {
   if (page === 'history') renderHistory();
   if (page === 'library') renderLibrary();
   if (page === 'settings') loadSettings();
-  if (page === 'lab') renderLab();
+  if (page === 'lab') { renderLab(); proLoadList(); }
   if (page === 'pron') renderLex();
   location.hash = page;
 }
@@ -196,8 +196,10 @@ function setVoice(v) {
   renderProviderSettings();
 }
 function renderProviderSettings() {
-  const p = currentVoice?.provider; const s = store.get('ps.' + p, {});
-  let html = '';
+  const real = currentVoice?.provider; const s = store.get('ps.' + real, {});
+  // Custom voices use their base engine's controls; settings are still saved per real provider.
+  const p = real === 'custom' && ['chatterbox', 'indicf5'].includes(currentVoice.base?.provider) ? currentVoice.base.provider : real;
+  let html = currentVoice?.moods?.length > 1 ? `<label class="lbl">Mood <span class="muted">(from your recordings)</span></label><select data-pss="mood">${currentVoice.moods.map((m) => `<option value="${m}" ${(s.mood || 'normal') === m ? 'selected' : ''}>${{ normal: '🙂 Normal', excited: '🤩 Excited', calm: '😌 Calm' }[m] || m}</option>`).join('')}</select>` : '';
   if (p === 'openai' || p === 'gemini') {
     html = `<label class="lbl">Speaking style <span class="muted">(prompt)</span></label>
       <select id="styleSel">${STYLE_PRESETS.map((x) => `<option value="${esc(x)}">${x ? esc(x.slice(0, 44)) : 'Custom / none'}</option>`).join('')}</select>
@@ -207,8 +209,8 @@ function renderProviderSettings() {
       const [k, l, d] = x.split(':'); const val = s[k] ?? d;
       return `<label class="lbl">${l} <output>${Number(val).toFixed(2)}</output></label><input type="range" min="0" max="1" step="0.05" value="${val}" data-ps="${k}" />`;
     }).join('');
-  } else if (p === 'indicf5' || (p === 'custom' && currentVoice.base?.provider === 'indicf5')) {
-    html = `<div class="row2"><div><label class="lbl">Quality</label><select data-pss="f5Quality"><option value="best">Best</option><option value="fast" ${s.f5Quality === 'fast' ? 'selected' : ''}>Faster</option></select></div><div></div></div>`
+  } else if (p === 'indicf5') {
+    html += `<div class="row2"><div><label class="lbl">Quality</label><select data-pss="f5Quality"><option value="best">Best</option><option value="fast" ${s.f5Quality === 'fast' ? 'selected' : ''}>Faster</option></select></div><div></div></div>`
       + '<p class="muted tiny">Natural voice cloned from a real recording (AI4Bharat IndicF5, free, on your Mac). Type in any of: Malayalam, Tamil, Telugu, Kannada, Hindi, Bengali, Marathi, Gujarati, Punjabi, Odia, Assamese. It copies the speaking style of the recording, so a chatty recording gives chatty speech. Make your own in Voice Lab → Clone my voice.</p>';
   } else if (p === 'indic' && currentVoice.id.startsWith('m:')) {
     html = '<p class="muted tiny" style="margin-top:12px">Basic Meta MMS voice. Works without any account, but its licence is <b>non-commercial</b>, so don\'t use it in monetized videos. For natural voices pick a named speaker (e.g. Anjali · Malayalam).</p>';
@@ -221,8 +223,9 @@ function renderProviderSettings() {
       + '<p class="muted tiny">For a talkative feel, the <b>words</b> matter as much as the voice: write the way people speak (സംസാരഭാഷ), e.g. “പോവാണ്” not “പോകുന്നു”, and keep everyday English words like ഫ്രണ്ട്സ്, വീഡിയോ. The 🧑 Sound human button does this for you if an AI is connected.</p>'
       + `<p class="muted tiny">Free AI4Bharat voice, runs on your Mac. Type your script in ${esc(langName(currentVoice.lang))} script. ${indicTokenOk ? '' : '<b style="color:var(--warn)">One-time setup needed:</b> add a free Hugging Face token in Settings → Indian-language voices.'}</p>`;
   } else if (p === 'chatterbox') {
+    html += '';
     const range = (k, l, min, max, step, d, hint) => { const val = s[k] ?? d; return `<label class="lbl" title="${hint}">${l} <output>${Number(val).toFixed(2)}</output></label><input type="range" min="${min}" max="${max}" step="${step}" value="${val}" data-ps="${k}" />`; };
-    html = `<div class="row2"><div><label class="lbl">Language</label><select data-pss="language">${Object.entries(cbLangs).map(([c, n]) => `<option value="${c}" ${(s.language || 'en') === c ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
+    html += `<div class="row2"><div><label class="lbl">Language</label><select data-pss="language">${Object.entries(cbLangs).map(([c, n]) => `<option value="${c}" ${(s.language || 'en') === c ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></div>
       <div><label class="lbl">Engine</label><select data-pss="cbModel"><option value="turbo">Turbo · sound tags</option><option value="expressive" ${s.cbModel === 'expressive' ? 'selected' : ''}>Expressive · emotion (slow)</option></select></div></div>`
       + (s.cbModel === 'expressive'
         ? range('emotion', 'Emotion', 0.25, 1.5, 0.05, 0.5, 'Higher = more dramatic and emotional. 0.5 is natural.')
@@ -241,10 +244,11 @@ function renderProviderSettings() {
     if ($('#styleTxt')) o.instructions = $('#styleTxt').value;
     $$('[data-ps]').forEach((r) => { o[r.dataset.ps] = Number(r.value); r.previousElementSibling.querySelector('output').textContent = Number(r.value).toFixed(2); });
     $$('[data-pss]').forEach((r) => { o[r.dataset.pss] = r.value; });
-    store.set('ps.' + p, o);
+    store.set('ps.' + real, o);
   };
   $('#styleSel')?.addEventListener('change', (e) => { $('#styleTxt').value = e.target.value; save(); });
   $('#providerSettings').oninput = save;
+  if (!store.get('ps.' + real, null)) save();
   $('#providerSettings').onchange = (e) => { save(); if (e.target.dataset.pss) { renderProviderSettings(); } };
   updateTagBar();
 }
@@ -889,6 +893,186 @@ $('#vGo').addEventListener('click', (e) => busy(e.currentTarget, 'Rendering vide
     ${exItem.srt ? `<a class="btn" href="/audio/${exItem.srt}?download=${encodeURIComponent(name.replace('.mp4', '.srt'))}">⬇ Subtitles (.srt)</a>` : ''}<span class="muted small">Tip: also upload the .srt to YouTube so viewers can turn captions on/off and search finds your words.</span></div>`;
   renderRecent();
 }));
+
+
+// ------------------------------------------------------------------ Pro voice studio
+const PRO_PROMPTS = {
+  en: [
+    ['normal', "Hey everyone, welcome back to the channel. Today I've got something really interesting to show you."],
+    ['normal', "So here's the thing: most people get this completely wrong, and honestly, I did too."],
+    ['normal', "Let's jump right in and break it down, step by step. Ready? Okay, let's go."],
+    ['normal', 'Have you ever wondered why the sky looks orange at sunset? The answer is pretty cool.'],
+    ['excited', 'Wait, are you kidding me? This is absolutely amazing!'],
+    ['excited', "I can't believe how well this turned out. Seriously, just look at this!"],
+    ['excited', 'If you enjoyed this, smash that like button and subscribe. It really helps!'],
+    ['calm', 'Once upon a time, in a quiet little village by the sea, there lived an old fisherman.'],
+    ['calm', 'Take a slow, deep breath, and let your shoulders relax.'],
+    ['calm', 'The rain kept falling softly through the night, and the whole city went quiet.'],
+  ],
+  ml: [
+    ['normal', 'ഹായ് ഫ്രണ്ട്സ്! എല്ലാവർക്കും സുഖമല്ലേ? ഇന്ന് ഞാൻ നിങ്ങളോട് ഒരു കാര്യം പറയാൻ പോവാണ്.'],
+    ['normal', 'സത്യം പറഞ്ഞാൽ, ഇത് ഞാൻ ആദ്യം വിശ്വസിച്ചില്ല. പക്ഷേ നോക്കിയപ്പോ ശരിക്കും കറക്റ്റ് ആയിരുന്നു.'],
+    ['normal', 'അപ്പൊ നമുക്ക് നേരെ കാര്യത്തിലേക്ക് കടക്കാം, എന്താ? ഓരോന്നായി നോക്കാം.'],
+    ['normal', 'നിങ്ങൾ എപ്പോഴെങ്കിലും ഇതിനെ കുറിച്ച് ആലോചിച്ചിട്ടുണ്ടോ? ഉത്തരം കേട്ടാൽ ഞെട്ടും.'],
+    ['excited', 'വൗ! ഇത് കിടിലൻ ആണ് കേട്ടോ! നിങ്ങൾ ഇത് ഒന്ന് കണ്ട് നോക്ക്!'],
+    ['excited', 'അയ്യോ, ഇത് ഞാൻ ഒട്ടും പ്രതീക്ഷിച്ചില്ല! സൂപ്പർ ആയിട്ടുണ്ട്!'],
+    ['excited', 'ഇന്നത്തെ വീഡിയോ മിസ്സ് ആക്കല്ലേ, ലാസ്റ്റ് വരെ കാണണേ! ചാനൽ സബ്സ്ക്രൈബ് ചെയ്യാൻ മറക്കല്ലേ!'],
+    ['calm', 'പണ്ട് പണ്ട്, ഒരു ചെറിയ ഗ്രാമത്തിൽ ഒരു പാവം കർഷകൻ ജീവിച്ചിരുന്നു.'],
+    ['calm', 'പതുക്കെ ഒന്ന് ശ്വാസം എടുക്കൂ... എല്ലാം ശരിയാകും.'],
+    ['calm', 'രാത്രി ആയപ്പോൾ, ആകാശം നിറയെ നക്ഷത്രങ്ങൾ ആയിരുന്നു. എല്ലാം നിശബ്ദം.'],
+  ],
+  hi: [
+    ['normal', 'हाय दोस्तों! कैसे हो आप सब? आज मैं आपको एक बहुत ही इंटरेस्टिंग चीज़ बताने जा रहा हूँ।'],
+    ['normal', 'सच बताऊँ तो, पहले मुझे भी इस पर यकीन नहीं हुआ था।'],
+    ['normal', 'तो चलिए, सीधे काम की बात पर आते हैं। एक-एक करके देखते हैं।'],
+    ['excited', 'अरे वाह! ये तो कमाल हो गया यार!'],
+    ['excited', 'मुझे बिल्कुल उम्मीद नहीं थी कि ये इतना अच्छा निकलेगा!'],
+    ['excited', 'वीडियो अच्छा लगा हो तो लाइक और सब्सक्राइब ज़रूर करना!'],
+    ['calm', 'बहुत समय पहले, एक छोटे से गाँव में एक बूढ़ा किसान रहता था।'],
+    ['calm', 'धीरे से एक गहरी साँस लीजिए, और खुद को आराम दीजिए।'],
+    ['calm', 'रात भर हल्की बारिश होती रही, और पूरा शहर शांत हो गया।'],
+  ],
+};
+const MOOD_LABEL = { normal: '🙂 Normal', excited: '🤩 Excited', calm: '😌 Calm' };
+let pro = null; let proRows = []; let proRec = null;
+
+async function proLoadList(selectId) {
+  const list = await api('/api/pro/list');
+  $('#proPick').innerHTML = '<option value="">＋ New voice</option>' + list.map((p) => `<option value="${p.id}">${esc(p.name)} · ${p.takes} takes${p.built ? ' · built' : ''}</option>`).join('');
+  $('#proPick').value = selectId ?? (pro?.id || '');
+  await proOpen($('#proPick').value);
+}
+async function proOpen(id) {
+  pro = id ? await api('/api/pro?id=' + id) : null;
+  $('#proNew').classList.toggle('hidden', !!pro);
+  ['#proMic', '#proTakes', '#proBuild'].forEach((x) => $(x).classList.toggle('hidden', !pro));
+  $('#proDel').classList.toggle('hidden', !pro);
+  if (!pro) return proSteps();
+  const prompts = PRO_PROMPTS[pro.lang] || [];
+  proRows = prompts.map(([mood, text], i) => ({ prompt: i, mood, text, take: pro.takes.find((k) => k.prompt === i) || null }));
+  for (const k of pro.takes.filter((k) => k.prompt == null || k.prompt >= prompts.length)) proRows.push({ prompt: null, mood: k.mood, text: k.text, take: k });
+  if (!prompts.length && !proRows.length) for (const m of ['normal', 'normal', 'normal', 'excited', 'excited', 'calm', 'calm']) proRows.push({ prompt: null, mood: m, text: '', take: null });
+  drawTakes(); proSteps();
+  $('#proResult').innerHTML = pro.build ? proResultHtml(pro.build) : '';
+}
+function proSteps() {
+  const good = pro ? pro.takes.filter((k) => k.score >= 55).length : 0;
+  const st = !pro ? 1 : pro.build ? 4 : good >= 3 ? 4 : pro.takes.length ? 3 : 2;
+  $$('.pro-steps .ps').forEach((e) => { const n = +e.dataset.step; e.classList.toggle('on', n === st); e.classList.toggle('done', n < st); });
+}
+const scoreCls = (n) => (n >= 80 ? 'hi' : n >= 55 ? 'mid' : 'lo');
+function drawTakes() {
+  $('#takeList').innerHTML = proRows.map((r, i) => {
+    const k = r.take;
+    return `<div class="take ${k ? (k.score >= 55 ? 'good' : 'bad') : ''}">
+      <span class="mood">${MOOD_LABEL[r.mood] || r.mood}</span>
+      <textarea data-ttext="${i}" rows="2" placeholder="Type a sentence, then record yourself saying it">${esc(k?.text || r.text)}</textarea>
+      <div class="tacts">
+        <div class="row-inline"><button class="btn small" data-trec="${i}">${k ? '↻ Redo' : '⏺ Record'}</button>
+          <label class="btn small" title="Upload a recording instead">⬆<input type="file" accept="audio/*,video/*" data-tup="${i}" hidden /></label>
+          ${k ? `<span class="score ${scoreCls(k.score)}">${k.score}</span><button class="x" data-tdel="${i}" title="Delete take">✕</button>` : ''}</div>
+        ${k ? `<audio controls preload="none" src="/profiles/${pro.id}/takes/${k.id}.wav?v=${encodeURIComponent(k.createdAt)}"></audio>
+          <span class="muted tiny" style="margin:0">clarity ${k.analysis.raw_snr_db == null ? '?' : k.analysis.raw_snr_db > 60 ? '60+' : k.analysis.raw_snr_db} dB${k.consistency ? ` · match to others ${Math.round(k.consistency * 100)}%` : ''}</span>
+          ${k.issues?.length ? `<span class="issues">⚠ ${esc(k.issues.join(' · '))}</span>` : '<span class="qa-note">✓ Good take</span>'}` : ''}
+      </div></div>`;
+  }).join('');
+  const good = pro.takes.filter((k) => k.score >= 55).length; const secs = pro.takes.filter((k) => k.score >= 55).reduce((a, k) => a + (k.analysis?.duration || 0), 0);
+  $('#proProgress').textContent = `${good} good take${good === 1 ? '' : 's'} · ${Math.round(secs)} s of clean speech · need 3+ to build, 9+ (and 30 s+) recommended`;
+  $('#proBuildBtn').disabled = good < 3;
+}
+$('#takeList').addEventListener('input', (e) => { const i = e.target.dataset.ttext; if (i !== undefined) proRows[i].text = e.target.value; });
+$('#takeAdd').addEventListener('click', () => { proRows.push({ prompt: null, mood: 'normal', text: '', take: null }); drawTakes(); $$('#takeList textarea').at(-1).focus(); });
+async function sendTake(i, blob) {
+  const r = proRows[i]; const text = (r.text || '').trim();
+  if (!text) { toast('Type the sentence you said first.', true); return; }
+  toast('Analysing take…');
+  try {
+    const k = await api('/api/pro/take', { method: 'POST', body: { id: pro.id, takeId: r.take?.id, mood: r.mood, text, prompt: r.prompt, data: await toB64(blob) } });
+    r.take = k; pro.takes = pro.takes.filter((x) => x.id !== k.id).concat(k); pro.build = null; $('#proResult').innerHTML = '';
+    drawTakes(); proSteps();
+    toast(k.score >= 80 ? `Great take (${k.score}/100)` : k.score >= 55 ? `Usable take (${k.score}/100): ${k.issues[0] || ''}` : `Take not usable (${k.score}/100): ${k.issues[0] || 'please redo'}`, k.score < 55);
+  } catch (err) { toast(err.message, true); }
+}
+$('#takeList').addEventListener('change', async (e) => {
+  const i = e.target.dataset.tup; if (i === undefined) return; const f = e.target.files[0]; e.target.value = ''; if (f) await sendTake(+i, f);
+});
+// ---- recording with a live level meter
+async function startMeterRec(onStop, maxMs) {
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+  const ctx = new AudioContext(); const an = ctx.createAnalyser(); an.fftSize = 2048; ctx.createMediaStreamSource(stream).connect(an);
+  const buf = new Float32Array(an.fftSize); let raf;
+  const tick = () => { an.getFloatTimeDomainData(buf); let pk = 0; for (const v of buf) pk = Math.max(pk, Math.abs(v)); const db = 20 * Math.log10(pk + 1e-9);
+    $('#meterBar').style.width = `${Math.max(0, Math.min(100, (db + 60) / 60 * 100))}%`; $('#meterDb').textContent = `${db.toFixed(0)} dB`; raf = requestAnimationFrame(tick); };
+  tick();
+  const chunks = []; const rec = new MediaRecorder(stream);
+  rec.ondataavailable = (e) => chunks.push(e.data);
+  rec.onstop = () => { cancelAnimationFrame(raf); stream.getTracks().forEach((t) => t.stop()); ctx.close(); $('#meterBar').style.width = '0'; onStop(new Blob(chunks, { type: chunks[0]?.type || 'audio/webm' })); };
+  rec.start(); if (maxMs) setTimeout(() => rec.state === 'recording' && rec.stop(), maxMs);
+  return rec;
+}
+$('#takeList').addEventListener('click', async (e) => {
+  const del = e.target.closest('[data-tdel]');
+  if (del) { const r = proRows[del.dataset.tdel]; await api(`/api/pro/take?id=${pro.id}&take=${r.take.id}`, { method: 'DELETE' }); pro.takes = pro.takes.filter((k) => k.id !== r.take.id); r.take = null; pro.build = null; drawTakes(); proSteps(); return; }
+  const b = e.target.closest('[data-trec]'); if (!b) return;
+  const i = +b.dataset.trec;
+  if (proRec) { const same = proRec.i === i; proRec.rec.stop(); proRec = null; if (same) return; }
+  if (!(proRows[i].text || '').trim()) return toast('Type the sentence first, then record it.', true);
+  try {
+    b.textContent = '⏹ Stop'; b.classList.add('recording');
+    proRec = { i, rec: await startMeterRec((blob) => { b.classList.remove('recording'); sendTake(i, blob); }, 30000) };
+  } catch (err) { b.textContent = '⏺ Record'; b.classList.remove('recording'); toast('Microphone not available: ' + err.message, true); }
+});
+$('#micTest').addEventListener('click', async (e) => {
+  const btn = e.currentTarget; btn.disabled = true; $('#micResult').textContent = 'Recording… stay silent 2 s, then speak';
+  try {
+    await startMeterRec(async (blob) => {
+      $('#micResult').textContent = 'Analysing…';
+      try {
+        const a = await api('/api/pro/analyze', { method: 'POST', body: { data: await toB64(blob) } });
+        const tips = [];
+        if (a.snr_db < 15) tips.push('❌ Room is too noisy for a good clone: try a quieter room, turn off fans/AC');
+        else if (a.snr_db < 22) tips.push('⚠ Some background noise: a quieter spot would help');
+        else tips.push('✓ Quiet room');
+        if (a.clip_pct > 0.05 || a.peak_db > -0.3) tips.push('❌ Too loud (distorting): move back a little');
+        else if (a.speech_db < -38) tips.push('⚠ Quiet: move closer to the mic');
+        else tips.push('✓ Good level');
+        $('#micResult').innerHTML = `Noise floor ${a.noise_db} dB · voice ${a.speech_db} dB · <b>${a.snr_db > 60 ? '60+' : a.snr_db} dB clarity</b><br>${tips.join(' · ')}`;
+      } catch (err) { $('#micResult').textContent = err.message; }
+      btn.disabled = false;
+    }, 6000);
+  } catch (err) { btn.disabled = false; $('#micResult').textContent = 'Microphone not available: ' + err.message; }
+});
+$('#proPick').addEventListener('change', (e) => proOpen(e.target.value));
+$('#proCreate').addEventListener('click', (e) => busy(e.currentTarget, 'Creating…', async () => {
+  const p = await api('/api/pro/new', { method: 'POST', body: { name: $('#proName').value, lang: $('#proLang').value, consent: $('#proConsent').checked } });
+  await proLoadList(p.id);
+  if (!PRO_PROMPTS[p.lang]) toast('No ready-made sentences for this language yet: type your own in each row, then record.');
+}));
+$('#proDel').addEventListener('click', async () => {
+  if (!pro || !confirm(`Delete “${pro.name}”, all its recordings and the voices built from it? This can't be undone.`)) return;
+  await api('/api/pro?id=' + pro.id, { method: 'DELETE' }); pro = null; await loadVoices(); proLoadList('');
+});
+function matchLabel(m) { return m >= 0.9 ? ['Excellent', 'hi'] : m >= 0.85 ? ['Very good', 'hi'] : m >= 0.78 ? ['Good', 'mid'] : ['Low: record more / cleaner takes', 'lo']; }
+function proResultHtml(build) {
+  return Object.entries(build).map(([engine, b]) => {
+    const [lbl, cls] = matchLabel(b.match);
+    return `<div class="match-card"><div class="out-head"><div><b>${engine === 'indicf5' ? '🇮🇳 Malayalam & Indian languages' : '🌍 English + 22 languages'}</b>
+      <div class="muted small">Tested ${b.candidates.length} versions: ${b.candidates.map((c) => Math.round(c * 100) + '%').join(' / ')} → kept the best · moods: ${Object.keys(b.refs).map((m) => MOOD_LABEL[m] || m).join(', ')}</div></div>
+      <div style="text-align:right"><div class="match-big">${Math.round(b.match * 100)}%</div><span class="score ${cls}">${lbl}</span></div></div>
+      <audio controls src="/profiles/${pro.id}/${b.sample}?v=${Date.now()}" style="width:100%;margin-top:8px"></audio>
+      <div class="res-actions" style="margin-top:8px"><button class="btn primary small" data-usepro="${engine}">Use this voice</button></div></div>`;
+  }).join('') + '<p class="muted tiny">Voice match = how close the generated test sentence\'s voiceprint is to your recordings (same person usually 90%+).</p>';
+}
+$('#proBuildBtn').addEventListener('click', (e) => busy(e.currentTarget, 'Building & testing your voice (1–5 min)…', async () => {
+  const r = await api('/api/pro/build', { method: 'POST', body: { id: pro.id } });
+  pro.build = r.build; pro.builtAt = new Date().toISOString();
+  $('#proResult').innerHTML = proResultHtml(r.build); await loadVoices(); proSteps();
+  toast('Your voice is ready. It appears under My voices.');
+}));
+$('#proResult').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-usepro]'); if (!b) return;
+  const v = voices.find((x) => x.pro === pro.id && x.base?.provider === b.dataset.usepro); if (v) { setVoice(v); go('tts'); toast(`Using “${v.label}”. Pick a mood in the voice settings.`); }
+});
 
 // ------------------------------------------------------------------ boot
 (async function boot() {

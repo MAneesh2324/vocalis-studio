@@ -324,8 +324,8 @@ async function allVoices() {
   out.unshift(...customVoices.map((c) => ({
     id: c.id, provider: 'custom', name: c.name, label: c.name, lang: c.base.lang || 'multi', category: 'custom', quality: 'custom',
     gender: c.base.gender || '', tags: ['my voice', `based on ${c.base.label}`], description: c.description || `Custom voice built on ${c.base.label}`,
-    base: c.base, recipe: c.settings, owned: true,
-    realism: Math.max(0.5, (c.base.id?.startsWith('clone:') || c.base.id?.startsWith('rec:') ? 4.8 : out.find((v) => v.provider === c.base.provider && v.id === c.base.id)?.realism || 2) - (c.settings?.effect && c.settings.effect !== 'none' ? 2 : 0)),
+    base: c.base, recipe: c.settings, owned: true, moods: c.moods || null, pro: c.pro || null,
+    realism: Math.max(0.5, (c.base.id?.startsWith('pro:') ? 4.9 : c.base.id?.startsWith('clone:') || c.base.id?.startsWith('rec:') ? 4.8 : out.find((v) => v.provider === c.base.provider && v.id === c.base.id)?.realism || 2) - (c.settings?.effect && c.settings.effect !== 'none' ? 2 : 0)),
   })));
   out.sort((a, b) => (b.category === 'custom') - (a.category === 'custom') || (b.realism || 0) - (a.realism || 0));
   return { voices: out, errors };
@@ -459,8 +459,9 @@ async function cbReady() {
 }
 for (const sig of ['exit', 'SIGINT', 'SIGTERM']) process.on(sig, () => { cb.proc?.kill(); if (sig !== 'exit') process.exit(0); });
 
-async function cbRef(voiceId) {
+async function cbRef(voiceId, s = {}) {
   if (voiceId === 'default') return null;
+  if (voiceId.startsWith('pro:')) return proRef(voiceId.slice(4), 'chatterbox', s.mood);
   if (voiceId.startsWith('clone:')) {
     const f = path.join(CLONES, voiceId.slice(6).replace(/[^\w-]/g, '') + '.wav');
     if (!fs.existsSync(f)) throw new Error('The recording for this cloned voice is missing.');
@@ -476,12 +477,13 @@ async function cbRef(voiceId) {
 }
 async function ttsChatterbox(units, voiceId, s) {
   if (!cb.installed) throw new Error('The expressive engine is not installed. Run scripts/setup-chatterbox.sh (see README).');
-  const ref = await cbRef(voiceId);
+  const r0 = await cbRef(voiceId, s);
+  const ref = r0 && typeof r0 === 'object' ? r0.ref : r0; const refAll = r0 && typeof r0 === 'object' ? r0.ref_all : null;
   await cbReady();
   const rhythm = s.rhythm !== false;
   const out = tmpFile('wav');
   const r = await cbCall('POST', '/tts', {
-    units: units.map((u) => ({ text: u.speak, pause_ms: pauseMs(u, rhythm) })), out, ref,
+    units: units.map((u) => ({ text: u.speak, pause_ms: pauseMs(u, rhythm) })), out, ref, ref_all: refAll, check_voice: !!ref && s.autoFix !== false,
     model: s.cbModel || 'turbo', language: s.language || 'en', seed: s.seed, retries: s.autoFix === false ? 0 : 2,
     exaggeration: s.emotion ?? 0.5, cfg: s.pace ?? 0.5, temperature: s.temperature ?? 0.8,
   });
@@ -637,7 +639,8 @@ async function f5Ready() {
   throw new Error('The natural Indian voice engine did not start.');
 }
 process.on('exit', () => f5.proc?.kill());
-async function f5Ref(voiceId) {
+async function f5Ref(voiceId, s = {}) {
+  if (voiceId.startsWith('pro:')) return proRef(voiceId.slice(4), 'indicf5', s.mood);
   if (voiceId.startsWith('ref:')) {
     const id = voiceId.slice(4).replace(/[^\w]/g, ''); const r = f5Refs()[id];
     if (!r) throw new Error('That voice reference is missing.');
@@ -654,14 +657,135 @@ async function f5Ref(voiceId) {
 async function ttsIndicF5(units, voiceId, s) {
   if (!f5.installed) throw new Error('The natural Indian voice engine is not installed. Run scripts/setup-indicf5.sh.');
   if (!key('huggingface')) throw new Error('HF_ACCESS: IndicF5 needs your free Hugging Face token. See Settings → Indian-language voices.');
-  const { ref, ref_text } = await f5Ref(voiceId);
+  const { ref, ref_text, ref_all } = await f5Ref(voiceId, s);
+  const check = s.autoFix !== false && cb.installed; if (check) await cbReady().catch(() => {});
   await f5Ready();
   const out = tmpFile('wav');
   const r = await sideCall(F5_PORT, 'Natural Indian voices', 'POST', '/tts', {
-    units: units.map((u) => ({ text: u.speak, pause_ms: pauseMs(u, s.rhythm !== false) })), out, ref, ref_text,
+    units: units.map((u) => ({ text: u.speak, pause_ms: pauseMs(u, s.rhythm !== false) })), out, ref, ref_text, ref_all, check_voice: check,
     seed: s.seed, retries: s.autoFix === false ? 0 : 2, speed: s.nativeSpeed || 1, nfe: s.f5Quality === 'fast' ? 16 : 32,
   });
   return { file: out, segments: r.segments, qa: r.qa };
+}
+
+// ---------------------------------------------------------------- Pro voice profiles (own-voice studio)
+// A profile = many short guided takes in different moods. Each take is cleaned and scored; building the
+// voice picks the best material, test-generates several candidate references and keeps the one whose
+// voiceprint matches the speaker best. Moods get their own references.
+const PROFILES = path.join(DATA, 'profiles'); fs.mkdirSync(PROFILES, { recursive: true });
+const INDIAN_F5 = new Set(['ml', 'ta', 'te', 'kn', 'hi', 'bn', 'mr', 'gu', 'pa', 'or', 'as']);
+const MOODS = ['normal', 'excited', 'calm'];
+const TEST_LINES = {
+  en: 'Thanks so much for watching, and I will see you in the next one. Take care!',
+  ml: 'നിങ്ങൾക്ക് ഈ വീഡിയോ ഇഷ്ടപ്പെട്ടെങ്കിൽ ഒന്ന് ഷെയർ ചെയ്യണേ, നമുക്ക് അടുത്ത വീഡിയോയിൽ കാണാം.',
+  hi: 'वीडियो देखने के लिए बहुत शुक्रिया, अगले वीडियो में फिर मिलते हैं।',
+  ta: 'வீடியோ பார்த்ததற்கு ரொம்ப நன்றி, அடுத்த வீடியோவில் சந்திப்போம்.',
+};
+const pdir = (id) => path.join(PROFILES, id.replace(/[^\w-]/g, ''));
+async function loadProfile(id) {
+  try { return JSON.parse(await fsp.readFile(path.join(pdir(id), 'profile.json'), 'utf8')); } catch { throw new Error('That voice profile no longer exists.'); }
+}
+const saveProfile = (p) => fsp.writeFile(path.join(pdir(p.id), 'profile.json'), JSON.stringify(p, null, 1));
+const cos = (a, b) => a.reduce((s, x, i) => s + x * b[i], 0);
+const unit = (v) => { const n = Math.hypot(...v); return v.map((x) => x / n); };
+const centroid = (vs) => unit(vs[0].map((_, i) => vs.reduce((s, v) => s + v[i], 0) / vs.length));
+
+// Turn the raw numbers into plain advice. Score 0–100.
+function judgeTake(a, others) {
+  const issues = []; let score = 100;
+  if (!a.speech_sec || a.speech_sec < 1.5) { issues.push('Too short: say the whole sentence'); score -= 60; }
+  if (a.snr_db < 15) { issues.push('Too much background noise: find a quieter room'); score -= 45; }
+  else if (a.snr_db < 22) { issues.push('Some background noise: a quieter spot will sound cleaner'); score -= 15; }
+  if (a.clip_pct > 0.05 || a.peak_db > -0.3) { issues.push('Too loud (distorted): move back from the mic a little'); score -= 35; }
+  if (a.speech_db < -38) { issues.push('Too quiet: move closer to the mic'); score -= 25; }
+  if (a.embed && others.length >= 2) {
+    const sim = cos(a.embed, centroid(others));
+    a.consistency = +sim.toFixed(3);
+    if (sim < 0.72) { issues.push("Sounds different from your other takes (different mic distance, voice or room?)"); score -= 25; }
+  }
+  return { score: Math.max(0, score), issues };
+}
+async function cleanTake(src, out, snr) {
+  // Gentle cleanup only: heavy denoising makes clones sound artificial.
+  const af = ['highpass=f=70', ...(snr < 28 ? ['afftdn=nf=-30:tn=1'] : []),
+    'silenceremove=start_periods=1:start_threshold=-45dB:stop_periods=-1:stop_duration=0.4:stop_threshold=-45dB:stop_silence=0.25',
+    'loudnorm=I=-20:TP=-2:LRA=11', 'aresample=24000'];
+  await ffmpeg(['-i', src, '-af', af.join(','), '-ac', '1', '-ar', '24000', out]);
+}
+// Join takes into one reference clip (with matching transcript), up to maxSec.
+async function joinTakes(takes, dir, name, maxSec) {
+  const chosen = []; let t = 0;
+  for (const k of takes) { if (t >= maxSec * 0.7 && chosen.length) break; if (t + k.dur > maxSec && chosen.length) continue; chosen.push(k); t += k.dur; }
+  const out = path.join(dir, `${name}.wav`);
+  if (chosen.length === 1) await fsp.copyFile(chosen[0].file, out);
+  else {
+    const g = chosen.map((_, i) => `[${i}:a]apad=pad_dur=0.25[a${i}]`).join(';') + ';' + chosen.map((_, i) => `[a${i}]`).join('') + `concat=n=${chosen.length}:v=0:a=1[o]`;
+    await ffmpeg([...chosen.flatMap((k) => ['-i', k.file]), '-filter_complex', g, '-map', '[o]', '-ac', '1', '-ar', '24000', out]);
+  }
+  return { file: out, text: chosen.map((k) => k.text.trim()).join(' '), takes: chosen.map((k) => k.id), sec: +t.toFixed(1) };
+}
+function proRef(pid, engine, mood) {
+  const dir = pdir(pid); let p;
+  try { p = JSON.parse(fs.readFileSync(path.join(dir, 'profile.json'), 'utf8')); } catch { throw new Error('That voice profile no longer exists.'); }
+  const b = p.build?.[engine]; if (!b) throw new Error('This voice has not been built for that engine yet. Open Voice Lab → Pro voice studio and click Build.');
+  const r = b.refs[mood] || b.refs.normal;
+  return { ref: path.join(dir, r.file), ref_text: r.text, ref_all: b.all.map((f) => path.join(dir, f)) };
+}
+async function buildProfile(p) {
+  const dir = pdir(p.id);
+  const good = p.takes.filter((k) => k.score >= 55 && k.embed);
+  if (good.length < 3) throw new Error(`Need at least 3 good takes to build a voice (you have ${good.length}). Record a few more.`);
+  const cen = centroid(good.map((k) => k.embed));
+  for (const k of good) { k.consistency = +cos(k.embed, cen).toFixed(3); k.rank = k.score / 100 * 0.5 + Math.min(1, Math.max(0, (k.snr_db - 15) / 25)) * 0.2 + k.consistency * 0.3; }
+  const items = (list) => list.sort((a, b) => b.rank - a.rank).map((k) => ({ id: k.id, file: path.join(dir, 'takes', `${k.id}.wav`), text: k.text, dur: k.analysis.duration }));
+  const lang = p.lang;
+  const engines = [];
+  if (INDIAN_F5.has(lang) && f5.installed) engines.push('indicf5');
+  if (cb.installed) engines.push('chatterbox');
+  if (!engines.length) throw new Error('Install the Expressive or Indian voice engine first (./setup.sh --all).');
+  p.build = {}; const report = [];
+  for (const engine of engines) {
+    const maxSec = engine === 'indicf5' ? 13 : 12;
+    const all = items(good.slice());
+    // Candidate references: best takes joined, best single long take, and the next-best set.
+    const cands = [await joinTakes(all, dir, `${engine}_c1`, maxSec)];
+    const longest = all.filter((k) => k.dur >= 5)[0]; if (longest && !cands[0].takes.every((t) => t === longest.id)) cands.push(await joinTakes([longest], dir, `${engine}_c2`, maxSec));
+    const rest = all.filter((k) => !cands[0].takes.includes(k.id)); if (rest.length >= 2) cands.push(await joinTakes(rest, dir, `${engine}_c3`, maxSec));
+    const testLang = engine === 'chatterbox' ? (CB_LANGS[lang] && lang !== 'ml' ? lang : 'en') : lang;
+    const testText = TEST_LINES[testLang] || TEST_LINES.en;
+    const allFiles = good.map((k) => path.join(dir, 'takes', `${k.id}.wav`));
+    let best = null;
+    for (const c of cands) {
+      const units = buildUnits(engine, testText, {}, engine === 'indicf5' ? 'ref:x' : 'pro:x').map((u) => ({ text: u.speak, pause_ms: pauseMs(u, true) }));
+      const out = tmpFile('wav'); let r;
+      if (engine === 'indicf5') { await f5Ready(); await cbReady(); r = await sideCall(F5_PORT, 'Natural Indian voices', 'POST', '/tts', { units, out, ref: c.file, ref_text: c.text, ref_all: allFiles, check_voice: true, retries: 0, seed: 7 }); }
+      else { await cbReady(); r = await cbCall('POST', '/tts', { units, out, ref: c.file, ref_all: allFiles, check_voice: true, retries: 0, seed: 7, model: 'turbo', language: testLang }); }
+      c.match = r.qa?.voice_match ?? 0; c.sample = out;
+      if (!best || c.match > best.match) best = c;
+    }
+    // Keep the winner's sample so the user can hear it; mood references built the same way.
+    const sampleName = `${engine}_sample.wav`; await fsp.copyFile(best.sample, path.join(dir, sampleName));
+    for (const c of cands) await rmQuiet(c.sample);
+    const refs = { normal: { file: path.basename(best.file), text: best.text, sec: best.sec } };
+    for (const m of MOODS.filter((x) => x !== 'normal')) {
+      const mt = items(good.filter((k) => k.mood === m));
+      if (mt.reduce((s, k) => s + k.dur, 0) >= 4) { const j = await joinTakes(mt, dir, `${engine}_${m}`, maxSec); refs[m] = { file: path.basename(j.file), text: j.text, sec: j.sec }; }
+    }
+    p.build[engine] = { refs, all: good.map((k) => `takes/${k.id}.wav`), match: +best.match.toFixed(3), candidates: cands.map((c) => +c.match.toFixed(3)), sample: sampleName, testLang };
+    report.push({ engine, match: best.match, candidates: cands.map((c) => c.match) });
+  }
+  p.builtAt = new Date().toISOString(); await saveProfile(p);
+  // Register the voices: main engine for the profile's language, plus Expressive for English (and 22 other languages).
+  customVoices = customVoices.filter((v) => !v.id.startsWith(`cv_pro_${p.id}`));
+  for (const engine of engines) {
+    const isMain = engine === engines[0];
+    customVoices.unshift({ id: `cv_pro_${p.id}${isMain ? '' : '_' + engine}`, name: isMain ? p.name : `${p.name} (English & more)`,
+      description: `Pro clone · ${Math.round(p.build[engine].match * 100)}% voice match · ${engine === 'indicf5' ? 'Malayalam & Indian languages' : 'English + 22 languages'} · moods: ${Object.keys(p.build[engine].refs).join(', ')}`,
+      base: { provider: engine, id: `pro:${p.id}`, label: 'your pro recordings', lang: engine === 'indicf5' ? lang : 'multi', gender: '' },
+      settings: { pitch: 0, speed: 1, effect: 'none' }, pro: p.id, moods: Object.keys(p.build[engine].refs), createdAt: new Date().toISOString() });
+  }
+  await saveCustom();
+  return report;
 }
 
 const PROVIDERS = { indicf5: ttsIndicF5, indic: ttsIndic, chatterbox: ttsChatterbox, kokoro: ttsKokoro, system: ttsSystem, openai: ttsOpenAI, elevenlabs: ttsEleven, gemini: ttsGemini };
@@ -1163,6 +1287,68 @@ const routes = {
     } finally { await fsp.rm(dir, { recursive: true, force: true }).catch(() => {}); }
   },
 
+
+  // ---- Pro voice studio
+  'GET /api/pro/list': async () => {
+    const out = [];
+    for (const d of await fsp.readdir(PROFILES)) { try { const p = JSON.parse(await fsp.readFile(path.join(PROFILES, d, 'profile.json'), 'utf8')); out.push({ id: p.id, name: p.name, lang: p.lang, takes: p.takes.length, built: !!p.builtAt }); } catch {} }
+    return out;
+  },
+  'POST /api/pro/new': async (b) => {
+    if (!b.name?.trim()) throw new Error('Give your voice a name.');
+    if (!b.consent) throw new Error('Please confirm this is your own voice, or that the speaker agreed.');
+    const p = { id: 'p' + uid(), name: b.name.trim().slice(0, 40), lang: b.lang || 'en', takes: [], createdAt: new Date().toISOString(), micCheck: b.micCheck || null };
+    await fsp.mkdir(path.join(pdir(p.id), 'takes'), { recursive: true }); await saveProfile(p);
+    return p;
+  },
+  'GET /api/pro': async (_b, q) => { const p = await loadProfile(q.get('id')); return { ...p, takes: p.takes.map(({ embed, ...k }) => k) }; },
+  'DELETE /api/pro': async (_b, q) => {
+    const id = q.get('id'); await fsp.rm(pdir(id), { recursive: true, force: true });
+    customVoices = customVoices.filter((v) => v.pro !== id); await saveCustom(); return { ok: true };
+  },
+  'POST /api/pro/analyze': async (b) => {
+    // Mic check: analyse a short clip without saving it.
+    if (!cb.installed) throw new Error('The recording analyser needs the Expressive engine (./setup.sh --all).');
+    const src = tmpFile('bin'); const wav = tmpFile('wav');
+    await fsp.writeFile(src, Buffer.from(b.data, 'base64'));
+    try { await ffmpeg(['-i', src, '-ac', '1', '-ar', '24000', wav]); await cbReady(); const a = await cbCall('POST', '/analyze', { wav }); delete a.embed; return a; }
+    finally { await rmQuiet(src, wav); }
+  },
+  'POST /api/pro/take': async (b) => {
+    const p = await loadProfile(b.id);
+    if (!cb.installed) throw new Error('The recording analyser needs the Expressive engine (./setup.sh --all).');
+    if (!b.text?.trim()) throw new Error('Type exactly what you said in this take.');
+    const tid = b.takeId?.replace(/[^\w]/g, '') || 't' + uid(); const dir = path.join(pdir(p.id), 'takes');
+    const raw = path.join(dir, `${tid}.raw`); await fsp.writeFile(raw, Buffer.from(b.data, 'base64'));
+    const rawWav = tmpFile('wav');
+    try {
+      await ffmpeg(['-i', raw, '-vn', '-ac', '1', '-ar', '24000', rawWav]);
+      await cbReady();
+      const before = await cbCall('POST', '/analyze', { wav: rawWav });
+      await cleanTake(rawWav, path.join(dir, `${tid}.wav`), before.snr_db ?? 30);
+      const a = await cbCall('POST', '/analyze', { wav: path.join(dir, `${tid}.wav`) });
+      const take = { id: tid, mood: MOODS.includes(b.mood) ? b.mood : 'normal', text: b.text.trim(), prompt: b.prompt ?? null,
+        analysis: { ...a, embed: undefined, raw_snr_db: before.snr_db, raw_peak_db: before.peak_db, raw_clip_pct: before.clip_pct }, embed: a.embed,
+        snr_db: before.snr_db, createdAt: new Date().toISOString() };
+      // Judge on the RAW recording (that's what the user can fix), consistency on the cleaned one.
+      const others = p.takes.filter((k) => k.id !== tid && k.embed && k.score >= 55).map((k) => k.embed);
+      const j = judgeTake({ ...before, embed: a.embed }, others);
+      take.score = j.score; take.issues = j.issues; take.consistency = others.length >= 2 && a.embed ? +cos(a.embed, centroid(others)).toFixed(3) : null;
+      p.takes = p.takes.filter((k) => k.id !== tid).concat(take); p.builtAt = null; await saveProfile(p);
+      const { embed, ...pub } = take; return pub;
+    } finally { await rmQuiet(rawWav); }
+  },
+  'DELETE /api/pro/take': async (_b, q) => {
+    const p = await loadProfile(q.get('id')); const tid = (q.get('take') || '').replace(/[^\w]/g, '');
+    p.takes = p.takes.filter((k) => k.id !== tid); await rmQuiet(path.join(pdir(p.id), 'takes', `${tid}.wav`), path.join(pdir(p.id), 'takes', `${tid}.raw`));
+    await saveProfile(p); return { ok: true };
+  },
+  'POST /api/pro/build': async (b) => {
+    const p = await loadProfile(b.id);
+    const report = await buildProfile(p);
+    return { report, build: p.build, voices: customVoices.filter((v) => v.pro === p.id).map((v) => v.id) };
+  },
+
   // ---- Voice Lab
   'POST /api/custom-voices': async (b) => {
     if (!b.name?.trim() || !b.base?.id) throw new Error('Give the voice a name and pick a base voice.');
@@ -1301,6 +1487,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method !== 'GET') return send(res, 404, { error: 'Not found' });
     if (u.pathname.startsWith('/audio/')) return serveFile(req, res, safeJoin(AUDIO, decodeURIComponent(u.pathname.slice(7))));
+    if (u.pathname.startsWith('/profiles/')) return serveFile(req, res, safeJoin(PROFILES, decodeURIComponent(u.pathname.slice(10))));
     if (u.pathname.startsWith('/music/')) return serveFile(req, res, safeJoin(MUSIC, decodeURIComponent(u.pathname.slice(7))));
     if (u.pathname.startsWith('/previews/')) return serveFile(req, res, safeJoin(PREVIEWS, decodeURIComponent(u.pathname.slice(10))));
     const f = safeJoin(PUBLIC, u.pathname === '/' ? 'index.html' : decodeURIComponent(u.pathname));
