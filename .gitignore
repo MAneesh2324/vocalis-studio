@@ -1,0 +1,17 @@
+# Dependencies & local Python environments
+node_modules/
+engines/*/.venv/
+__pycache__/
+*.pyc
+
+# Everything personal or downloaded lives in data/: API keys (config.json), your audio, clones,
+# recordings, music, pronunciation dictionary and the ~15 GB of AI models. Never commit it.
+data/
+samples/
+
+# Local editor / tool settings
+.claude/
+.DS_Store
+*.log
+.env
+.env.*

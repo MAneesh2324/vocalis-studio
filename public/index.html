@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Vocalis Studio — AI Voices</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='%237c5cff'/><path d='M9 12v8M13 9v14M17 11v10M21 13v6' stroke='white' stroke-width='2.4' stroke-linecap='round'/></svg>" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo"><svg viewBox="0 0 32 32"><path d="M9 12v8M13 9v14M17 11v10M21 13v6" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg></div>
+      <div><b>Vocalis</b><span>Studio</span></div>
+    </div>
+    <nav>
+      <button data-page="tts" class="active"><i>🎙️</i>Text to Speech</button>
+      <button data-page="library"><i>🗂️</i>Voice Library</button>
+      <button data-page="lab"><i>🧪</i>Voice Lab <span class="new">NEW</span></button>
+      <button data-page="pron"><i>🔤</i>Pronunciation</button>
+      <button data-page="studio"><i>🎬</i>Multi-voice Studio</button>
+      <button data-page="writer"><i>✨</i>AI Script Writer</button>
+      <button data-page="history"><i>🕘</i>History</button>
+      <button data-page="settings"><i>⚙️</i>Settings &amp; API keys</button>
+    </nav>
+    <div class="side-foot" id="providerStatus"></div>
+  </aside>
+
+  <main>
+    <!-- ============ TEXT TO SPEECH ============ -->
+    <section class="page active" id="page-tts">
+      <header class="page-head">
+        <div>
+          <h1>Text to Speech</h1>
+          <p>Type or paste your script, pick a voice, and generate a voiceover ready for YouTube.</p>
+        </div>
+      </header>
+      <div class="tts-grid">
+        <div class="card editor-card">
+          <div class="ai-bar">
+            <span class="muted small">AI assist:</span>
+            <button class="chip hot" data-ai="humanize">🧑 Sound human</button>
+            <button class="chip" data-ai="improve">Improve for speech</button>
+            <button class="chip" data-ai="expressive">More expressive</button>
+            <button class="chip" data-ai="shorten">Shorten</button>
+            <button class="chip" data-ai="expand">Expand</button>
+            <button class="chip" data-ai="translate">Translate…</button>
+            <button class="chip" data-ai="hooks">Hook ideas</button>
+            <select id="ttsAiProvider" class="mini-select" title="AI model for these buttons"></select>
+          </div>
+          <div class="ai-bar tag-bar hidden" id="tagBar"></div>
+          <textarea id="ttsText" placeholder="Start typing here or paste any text you want to turn into lifelike speech…">Did you know your brain uses about twenty percent of your body's energy? Today, we're diving into the surprising science of how your mind actually works... and why it matters for you.</textarea>
+          <div class="editor-foot">
+            <span id="charCount" class="muted small">0 characters</span>
+            <span class="muted small" id="estTime"></span>
+          </div>
+        </div>
+
+        <div class="card settings-card">
+          <label class="lbl">Voice</label>
+          <button class="voice-pick" id="ttsVoiceBtn"><span class="avatar" id="ttsVoiceAvatar">?</span><span class="vp-text"><b id="ttsVoiceName">Choose a voice</b><small id="ttsVoiceMeta"></small></span><span>▾</span></button>
+
+          <div id="providerSettings"></div>
+
+          <label class="lbl">Speed <output id="speedOut">1.00×</output></label>
+          <input type="range" id="speed" min="0.5" max="2" step="0.05" value="1" />
+          <label class="lbl">Pitch <output id="pitchOut">0 st</output></label>
+          <input type="range" id="pitch" min="-12" max="12" step="1" value="0" />
+          <label class="lbl">Voice effect</label>
+          <select id="effect"></select>
+          <div class="row2">
+            <div>
+              <label class="lbl">Format</label>
+              <select id="format"><option value="mp3">MP3 (192k)</option><option value="wav">WAV</option></select>
+            </div>
+            <div>
+              <label class="lbl">&nbsp;</label>
+              <label class="check"><input type="checkbox" id="normalize" checked /> YouTube loudness</label>
+            </div>
+          </div>
+          <div class="realism-box">
+            <b class="small">Realism</b>
+            <label class="check" title="Mic-style EQ, de-essing, gentle compression and a hint of room, like a real recording"><input type="checkbox" id="polish" checked /> Studio mic polish</label>
+            <label class="check" title="Varies pace and pause length between sentences the way people naturally do (neural voices)"><input type="checkbox" id="rhythm" checked /> Natural rhythm &amp; pauses</label>
+            <label class="check" title="Adds very faint room noise so silences don't sound digitally dead"><input type="checkbox" id="roomTone" /> Room tone</label>
+            <label class="check" title="Reads ₹1,50,000 as 'one lakh fifty thousand rupees', 2026 as 'twenty twenty-six', Dr. as Doctor, and applies your Pronunciation dictionary"><input type="checkbox" id="smartRead" checked /> Smart reading (numbers, ₹, dates)</label>
+            <label class="check" title="Checks every sentence and automatically re-records ones that come out garbled, cut off or silent (Expressive and Indian voices)"><input type="checkbox" id="autoFix" checked /> Auto-fix glitches</label>
+          </div>
+          <button class="btn primary big" id="generateBtn">Generate speech</button>
+          <p class="muted tiny">Loudness normalizes to −14 LUFS, YouTube's playback target.</p>
+        </div>
+      </div>
+
+      <div class="card player-card hidden" id="lastResult"></div>
+
+      <h3 class="section-title">Recent generations</h3>
+      <div id="recentList" class="hist-list"></div>
+    </section>
+
+    <!-- ============ VOICE LIBRARY ============ -->
+    <section class="page" id="page-library">
+      <header class="page-head">
+        <div><h1>Voice Library</h1><p id="libCount">Loading voices…</p></div>
+      </header>
+      <div class="filters">
+        <input id="libSearch" type="search" placeholder="Search voices, accents, styles…" />
+        <select id="libProvider"><option value="">All providers</option></select>
+        <select id="libCategory"><option value="">All types</option><option value="custom">🧪 My voices</option><option value="natural">Natural / human</option><option value="character">Characters &amp; novelty</option><option value="classic">Classic synthetic</option><option value="fav">★ Favorites</option></select>
+        <select id="libLang"><option value="">All languages</option></select>
+        <select id="libGender"><option value="">Any gender</option><option value="female">Female</option><option value="male">Male</option><option value="neutral">Neutral</option></select>
+      </div>
+      <div class="tiers">
+        <div><b>Sorted by realism.</b> ★★★★★ ElevenLabs (needs a key) · ★★★★ OpenAI, Gemini and the top free <b>Neural</b> voices (Heart, Bella, Nicole, Emma) · ★–★★ basic macOS voices, which sound robotic.</div>
+      </div>
+      <div class="notice" id="libNotice"></div>
+      <div id="voiceGrid" class="voice-grid"></div>
+    </section>
+
+
+    <!-- ============ VOICE LAB ============ -->
+    <section class="page" id="page-lab">
+      <header class="page-head">
+        <div><h1>Voice Lab</h1><p>Create your own voices: build one from any voice for free, clone your own voice, or design a brand-new voice from a description.</p></div>
+      </header>
+      <div class="tabs">
+        <button class="tab active" data-tab="build">🎛️ Voice Designer <span class="pill ok">Free</span></button>
+        <button class="tab" data-tab="clone">🎤 Clone my voice <span class="pill ok">Free</span></button>
+        <button class="tab" data-tab="describe">🪄 Design from description <span class="pill">ElevenLabs</span></button>
+      </div>
+
+      <div class="tab-body" id="tab-build">
+        <div class="lab-grid">
+          <div class="card">
+            <label class="lbl">Voice name</label>
+            <input id="cvName" placeholder="e.g. Captain Deep, Robo Buddy, Calm Narrator" />
+            <label class="lbl">Base voice</label>
+            <button class="voice-pick" id="cvBaseBtn"><span class="avatar">?</span><span class="vp-text"><b>Pick a base voice</b><small></small></span><span>▾</span></button>
+            <div class="row2">
+              <div><label class="lbl">Pitch <output id="cvPitchOut">0 st</output></label><input type="range" id="cvPitch" min="-12" max="12" step="1" value="0" /></div>
+              <div><label class="lbl">Speed <output id="cvSpeedOut">1.00×</output></label><input type="range" id="cvSpeed" min="0.5" max="2" step="0.05" value="1" /></div>
+            </div>
+            <label class="lbl">Effect / character</label>
+            <select id="cvEffect"></select>
+            <div id="cvStyleWrap" class="hidden">
+              <label class="lbl">Speaking style <span class="muted">(prompt, OpenAI &amp; Gemini voices)</span></label>
+              <textarea id="cvStyle" rows="2" placeholder="e.g. Grumpy old pirate, gravelly, slow and dramatic"></textarea>
+            </div>
+            <label class="lbl">Description <span class="muted">(optional)</span></label>
+            <input id="cvDesc" placeholder="What is this voice for?" />
+            <label class="lbl">Test line</label>
+            <input id="cvTest" value="Hey everyone, welcome back to the channel! You won't believe what we found today." />
+            <div class="row2" style="margin-top:16px">
+              <button class="btn" id="cvPreview">▶ Preview</button>
+              <button class="btn primary" id="cvSave">Save voice</button>
+            </div>
+            <p class="muted tiny" id="cvEditing"></p>
+          </div>
+          <div class="card">
+            <h3>Quick recipes</h3>
+            <p class="muted small" style="margin-top:-6px">Click one to load it, pick any base voice, then fine-tune and save.</p>
+            <div class="recipes" id="recipes"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tab-body hidden" id="tab-clone">
+        <div class="lab-grid">
+          <div class="card">
+            <label class="lbl">Cloning engine</label>
+            <div class="engine-pick">
+              <label><input type="radio" name="clEngine" value="free" checked /> <b>Free, on this Mac</b><small>Chatterbox · 10–30 s of audio · speaks 23 languages</small></label>
+              <label><input type="radio" name="clEngine" value="indicf5" /> <b>Malayalam &amp; Indian languages</b><small>Free · 8–15 s · most natural Malayalam, Tamil, Hindi…</small></label>
+              <label><input type="radio" name="clEngine" value="eleven" /> <b>ElevenLabs</b><small>Needs a key · 1–3 min of audio · best fidelity</small></label>
+            </div>
+            <div id="clIndian" class="hidden indian-box">
+              <div class="row2">
+                <div><label class="lbl">Language you'll speak</label><select id="clLang"></select></div>
+                <div><label class="lbl">&nbsp;</label><span class="muted tiny">Your clone can then speak any of the 11 languages.</span></div>
+              </div>
+              <label class="lbl">📖 Read this aloud, casually, like talking to a friend (8–15 s)</label>
+              <div id="clScript" class="read-script"></div>
+              <label class="lbl">Exactly what is said in the recording <span class="muted">(edit if you said something different)</span></label>
+              <textarea id="clTranscript" rows="3"></textarea>
+            </div>
+            <label class="lbl">Voice name</label>
+            <input id="clName" placeholder="e.g. My Voice" />
+            <label class="lbl">Description <span class="muted">(optional)</span></label>
+            <input id="clDesc" placeholder="e.g. warm male voice, Indian English accent" />
+            <label class="lbl">Samples: record yourself or upload audio files</label>
+            <div class="rec-box">
+              <button class="btn" id="recBtn">⏺ Record</button>
+              <span id="recTime" class="muted small">Talk naturally for 20–60 seconds in a quiet room.</span>
+            </div>
+            <label class="drop" id="clDrop">
+              <input type="file" id="clFiles" accept="audio/*,video/*" multiple hidden />
+              <b>Drop audio files here</b> <span class="muted small">or click to choose (mp3, wav, m4a, webm…; video works too)</span>
+            </label>
+            <div id="clList" class="sample-list"></div>
+            <label class="check"><input type="checkbox" id="clDenoise" /> Remove background noise</label><br />
+            <label class="check consent"><input type="checkbox" id="clConsent" /> This is my own voice, or I have the speaker's permission to clone it.</label>
+            <button class="btn primary big" id="clGo">Create cloned voice</button>
+          </div>
+          <div class="card tips">
+            <h3>Tips for a great clone</h3>
+            <ul>
+              <li><b>Free engine:</b> 10–30 seconds of clean speech is enough. <b>ElevenLabs:</b> use 1–3 minutes.</li>
+              <li>Your free clone can speak 23 languages, including Hindi. Pick the language in the voice settings.</li>
+              <li>Use one speaker only: no music, echo or other voices.</li>
+              <li>Speak the way you want it to sound: energetic for YouTube, calm for narration.</li>
+              <li>A decent USB or phone mic, close to your mouth, beats a laptop mic.</li>
+              <li>Your new voice appears under <b>My voices</b> and works in Text to Speech and the Studio.</li>
+            </ul>
+            <p class="muted small">Cloning a voice without the person's consent is not allowed by ElevenLabs' terms and can be illegal. Only clone voices you have rights to.</p>
+            <p class="muted small" id="clKeyNote"></p>
+          </div>
+        </div>
+      </div>
+
+      <div class="tab-body hidden" id="tab-describe">
+        <div class="lab-grid">
+          <div class="card">
+            <label class="lbl">Describe the voice</label>
+            <textarea id="dsDesc" rows="4" placeholder="e.g. An old, wise British wizard with a raspy, warm voice who speaks slowly with gentle humour."></textarea>
+            <div class="recipes small-r" id="dsIdeas"></div>
+            <label class="lbl">Preview text <span class="muted">(optional, 100+ characters, or leave blank to auto-generate)</span></label>
+            <textarea id="dsText" rows="3"></textarea>
+            <button class="btn primary big" id="dsGo">🪄 Generate voice previews</button>
+          </div>
+          <div class="card">
+            <h3>Previews</h3>
+            <div id="dsPreviews" class="ds-previews"><div class="empty">Describe a voice and generate previews. You'll get a few versions to choose from.</div></div>
+            <div id="dsSaveRow" class="hidden">
+              <label class="lbl">Name for the chosen voice</label>
+              <div class="refine"><input id="dsName" placeholder="e.g. Wizard Narrator" /><button class="btn primary" id="dsSave">Save voice</button></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <h3 class="section-title">My voices</h3>
+      <div id="myVoices" class="voice-grid"></div>
+    </section>
+
+
+    <!-- ============ PRONUNCIATION ============ -->
+    <section class="page" id="page-pron">
+      <header class="page-head">
+        <div><h1>Pronunciation</h1><p>Teach the voices how to say names, brands and words. Applied to every voice, every time.</p></div>
+        <div class="head-actions"><button class="btn" id="lexAdd">+ Add word</button><button class="btn primary" id="lexSave">Save dictionary</button></div>
+      </header>
+      <div class="pron-grid">
+        <div class="card">
+          <h3>Dictionary</h3>
+          <p class="muted small" style="margin-top:-6px">Write how it <b>sounds</b>. Example: <code>YouTube</code> → <code>You Tube</code>, <code>Anjali</code> → <code>Unjali</code>, <code>GIF</code> → <code>jif</code>, <code>കേരളം</code> → <code>കേരളാ</code>.</p>
+          <div class="lex-head"><span>Written</span><span>Say it like</span><span></span></div>
+          <div id="lexList" class="lex-list"></div>
+        </div>
+        <div class="card">
+          <h3>What the voice will actually read</h3>
+          <p class="muted small" style="margin-top:-6px">Your current script and voice, after smart reading and your dictionary. Subtitles keep your original text.</p>
+          <button class="btn small" id="lexPreview">↻ Refresh preview</button>
+          <div id="lexOut" class="lex-out"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ STUDIO ============ -->
+    <section class="page" id="page-studio">
+      <header class="page-head">
+        <div><h1>Multi-voice Studio</h1><p>Build dialogues, podcasts and story narration with a different voice per character, then export one audio file.</p></div>
+        <div class="head-actions">
+          <input id="projName" class="inline-input" value="My YouTube Project" />
+          <button class="btn" id="projImport">Paste script…</button>
+          <button class="btn" id="projAdd">+ Add line</button>
+        </div>
+      </header>
+      <div class="card cast-card">
+        <div class="cast-head"><b>Cast</b><span class="muted small">Each speaker name in the script gets a voice. Lines written as <code>Name: text</code> are matched automatically.</span></div>
+        <div id="castList" class="cast-list"></div>
+      </div>
+      <div id="blocks" class="blocks"></div>
+      <div class="studio-foot card">
+        <div class="row-inline">
+          <label class="lbl-inline">Pause between lines <input type="number" id="projPause" value="400" min="0" step="50" /> ms</label>
+          <label class="check"><input type="checkbox" id="projNormalize" checked /> YouTube loudness</label>
+          <select id="projFormat"><option value="mp3">MP3</option><option value="wav">WAV</option></select>
+        </div>
+        <div class="row-inline">
+          <button class="btn" id="projGenAll">Generate all lines</button>
+          <button class="btn primary" id="projExport">Export full audio</button>
+        </div>
+      </div>
+      <div class="card player-card hidden" id="projResult"></div>
+    </section>
+
+    <!-- ============ WRITER ============ -->
+    <section class="page" id="page-writer">
+      <header class="page-head">
+        <div><h1>AI Script Writer</h1><p>Connect Claude, GPT, Gemini, local Ollama models or any OpenAI-compatible API to write and refine your scripts.</p></div>
+      </header>
+      <div class="writer-grid">
+        <div class="card">
+          <label class="lbl">AI model</label>
+          <div class="row2">
+            <select id="wProvider"></select>
+            <input id="wModel" list="wModelList" placeholder="model id" />
+            <datalist id="wModelList"></datalist>
+          </div>
+          <label class="lbl">Video topic</label>
+          <textarea id="wTopic" rows="3" placeholder="e.g. 5 mind-blowing facts about the deep ocean"></textarea>
+          <div class="row2">
+            <div><label class="lbl">Length (words)</label><input id="wWords" type="number" value="300" step="50" /></div>
+            <div><label class="lbl">Language</label><input id="wLang" value="English" /></div>
+          </div>
+          <div class="row2">
+            <div><label class="lbl">Tone</label>
+              <select id="wTone"><option>talkative and casual, like chatting with friends</option><option>engaging and friendly</option><option>dramatic documentary</option><option>calm and soothing</option><option>energetic hype</option><option>funny and casual</option><option>mysterious storytelling</option><option>professional explainer</option><option>kids story</option></select></div>
+            <div><label class="lbl">Format</label>
+              <select id="wFormat"><option value="write">Single narrator</option><option value="dialogue">Dialogue (multi-voice)</option></select></div>
+          </div>
+          <label class="lbl">Audience / extra notes</label>
+          <input id="wNotes" placeholder="e.g. teens, include a surprising stat, mention subscribing" />
+          <button class="btn primary big" id="wGo">✨ Write script</button>
+        </div>
+        <div class="card writer-out">
+          <div class="out-head">
+            <b>Script</b>
+            <div class="row-inline">
+              <button class="btn small" id="wCopy">Copy</button>
+              <button class="btn small" id="wToTts">Send to Text to Speech</button>
+              <button class="btn small" id="wToStudio">Send to Studio</button>
+            </div>
+          </div>
+          <textarea id="wOut" placeholder="Your script will appear here. You can edit it freely."></textarea>
+          <div class="refine">
+            <input id="wRefine" placeholder="Ask for changes: “make the intro punchier”, “add a joke”, “translate to Hindi”…" />
+            <button class="btn" id="wRefineBtn">Refine</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ============ HISTORY ============ -->
+    <section class="page" id="page-history">
+      <header class="page-head"><div><h1>History</h1><p>Every generation is saved on this computer. Download them for your videos.</p></div></header>
+      <div id="historyList" class="hist-list"></div>
+    </section>
+
+    <!-- ============ SETTINGS ============ -->
+    <section class="page" id="page-settings">
+      <header class="page-head"><div><h1>Settings &amp; API keys</h1><p>Keys are stored only on this computer (<code>data/config.json</code>) and are sent only to the provider they belong to.</p></div></header>
+      <div class="settings-grid">
+        <div class="card">
+          <h3>🔊 Voice providers</h3>
+          <div class="prov">
+            <b>macOS system voices</b> <span class="pill ok">Free · offline · ready</span>
+            <p class="muted small">~180 built-in voices in many languages. For far more natural voices, download “Premium” or “Enhanced” voices in <i>System Settings → Accessibility → Spoken Content → System Voice → Manage Voices</i>, then restart this app.</p>
+          </div>
+          <div class="prov">
+            <b>Indian-language voices</b> <span class="pill" data-k="huggingface"></span>
+            <p class="muted small">69 natural voices in Malayalam, Tamil, Telugu, Kannada, Hindi, Bengali, Marathi and more (AI4Bharat Indic Parler-TTS, free, runs on this Mac). One-time setup, about 2 minutes:</p>
+            <ol class="steps">
+              <li>Create a free account at <a href="https://huggingface.co/join" target="_blank" rel="noopener">huggingface.co/join</a>.</li>
+              <li>Open <a href="https://huggingface.co/ai4bharat/indic-parler-tts" target="_blank" rel="noopener">the model page</a> and click <b>Agree and access repository</b> (approved instantly).</li>
+              <li>Create a <b>Read</b> token at <a href="https://huggingface.co/settings/tokens" target="_blank" rel="noopener">huggingface.co/settings/tokens</a> and paste it below, then click Save.</li>
+            </ol>
+            <input type="password" data-key="huggingface" placeholder="hf_…" />
+            <p class="muted tiny">The first Malayalam generation then downloads the model (~3.7 GB, once). “Basic (MMS)” voices work without any of this, but are for non-commercial use only.</p>
+          </div>
+          <div class="prov">
+            <b>ElevenLabs</b> <span class="pill" data-k="elevenlabs"></span>
+            <p class="muted small">Ultra-realistic human voices, including all voices in your ElevenLabs account. Key from elevenlabs.io → Profile → API keys.</p>
+            <input type="password" data-key="elevenlabs" placeholder="xi-…" />
+            <label class="lbl">Model</label><input data-model="elevenlabs" list="elModels" /><datalist id="elModels"><option>eleven_multilingual_v2</option><option>eleven_v3</option><option>eleven_turbo_v2_5</option><option>eleven_flash_v2_5</option></datalist>
+          </div>
+          <div class="prov">
+            <b>OpenAI voices</b> <span class="pill" data-k="openai"></span>
+            <p class="muted small">13 natural voices with style instructions (“speak like a calm narrator”). Also enables GPT for scripts.</p>
+            <input type="password" data-key="openai" placeholder="sk-…" />
+            <label class="lbl">TTS model</label><input data-model="openaiTts" list="oaiTts" /><datalist id="oaiTts"><option>gpt-4o-mini-tts</option><option>tts-1-hd</option><option>tts-1</option></datalist>
+          </div>
+          <div class="prov">
+            <b>Google Gemini voices</b> <span class="pill" data-k="gemini"></span>
+            <p class="muted small">30 expressive voices with style prompts. Also enables Gemini for scripts. Key from aistudio.google.com.</p>
+            <input type="password" data-key="gemini" placeholder="AIza…" />
+            <label class="lbl">TTS model</label><input data-model="geminiTts" list="gemTts" /><datalist id="gemTts"><option>gemini-2.5-flash-preview-tts</option><option>gemini-2.5-pro-preview-tts</option></datalist>
+          </div>
+        </div>
+        <div class="card">
+          <h3>🧠 AI models for scripts</h3>
+          <div class="prov">
+            <b>Claude (Anthropic)</b> <span class="pill" data-k="anthropic"></span>
+            <p class="muted small">Key from console.anthropic.com. Or leave blank and run <code>ant auth login</code> / set <code>ANTHROPIC_API_KEY</code> before starting the app.</p>
+            <input type="password" data-key="anthropic" placeholder="sk-ant-…" />
+            <label class="lbl">Default model</label>
+            <select data-model="claude"><option value="claude-opus-5-5">Claude Opus 5.5 (best default)</option><option value="claude-sonnet-5-5">Claude Sonnet 5.5</option><option value="claude-haiku-5-5">Claude Haiku 5.5 (cheapest)</option><option value="claude-fable-5-2">Claude Fable 5.2 (most capable)</option></select>
+          </div>
+          <div class="prov">
+            <b>OpenAI GPT</b> <span class="muted small">uses the OpenAI key on the left</span>
+            <label class="lbl">Default model</label><input data-model="openai" />
+          </div>
+          <div class="prov">
+            <b>Google Gemini</b> <span class="muted small">uses the Gemini key on the left</span>
+            <label class="lbl">Default model</label><input data-model="gemini" />
+          </div>
+          <div class="prov">
+            <b>Any OpenAI-compatible API</b> <span class="pill" data-k="compat"></span>
+            <p class="muted small">OpenRouter (hundreds of models), Groq, DeepSeek, Mistral, Together, LM Studio…</p>
+            <div class="row2"><input id="compatName" placeholder="Display name" /><input id="compatBase" placeholder="Base URL" /></div>
+            <input id="compatModel" placeholder="Model id" />
+            <input type="password" data-key="compat" placeholder="API key" />
+          </div>
+          <div class="prov">
+            <b>Ollama (local, free)</b> <span class="pill" id="ollamaPill"></span>
+            <p class="muted small">Run models like Llama, Qwen or Gemma on your Mac. Install from ollama.com, then <code>ollama pull llama3.2</code>.</p>
+            <input id="ollamaBase" placeholder="http://localhost:11434" />
+          </div>
+        </div>
+      </div>
+      <div class="save-bar"><button class="btn primary big" id="saveSettings">Save settings</button><span id="saveMsg" class="muted"></span></div>
+    </section>
+  </main>
+
+  <!-- Voice picker modal -->
+  <div class="modal hidden" id="voiceModal">
+    <div class="modal-box">
+      <div class="modal-head">
+        <b>Choose a voice</b>
+        <input id="pickSearch" type="search" placeholder="Search…" />
+        <select id="pickProvider"><option value="">All providers</option></select>
+        <select id="pickCategory"><option value="">All types</option><option value="custom">🧪 My voices</option><option value="natural">Natural / human</option><option value="character">Characters</option><option value="classic">Classic</option><option value="fav">★ Favorites</option></select>
+        <button class="x" data-close>✕</button>
+      </div>
+      <div id="pickList" class="pick-list"></div>
+    </div>
+  </div>
+
+
+  <!-- YouTube export modal -->
+  <div class="modal hidden" id="exportModal">
+    <div class="modal-box export-box">
+      <div class="modal-head">
+        <b>YouTube export</b>
+        <span class="muted small" id="exTitle"></span>
+        <span style="flex:1"></span>
+        <button class="x" data-close-ex>✕</button>
+      </div>
+      <div class="tabs ex-tabs">
+        <button class="tab active" data-extab="music">🎵 Background music</button>
+        <button class="tab" data-extab="video">🎬 Video</button>
+      </div>
+      <div class="ex-body" id="ex-music">
+        <div class="lab-grid">
+          <div>
+            <label class="lbl">Music track</label>
+            <div id="musicList" class="music-list"></div>
+            <label class="drop small-drop"><input type="file" id="musicFile" accept="audio/*" hidden /><b>+ Upload music</b> <span class="muted small">mp3, wav, m4a… Use music you have the rights to, e.g. YouTube Audio Library.</span></label>
+          </div>
+          <div>
+            <label class="lbl">Music volume <output id="mVolOut">−20 dB</output></label>
+            <input type="range" id="mVol" min="-35" max="-6" step="1" value="-20" />
+            <label class="lbl">Lower music while voice speaks</label>
+            <select id="mDuck"><option value="light">Light (−5 dB)</option><option value="normal" selected>Normal (−9 dB)</option><option value="strong">Strong (−11 dB)</option></select>
+            <div class="row2">
+              <div><label class="lbl">Music intro (s)</label><input type="number" id="mIntro" value="1.5" min="0" max="10" step="0.5" /></div>
+              <div><label class="lbl">Music outro (s)</label><input type="number" id="mOutro" value="3" min="0" max="15" step="0.5" /></div>
+            </div>
+            <button class="btn primary big" id="mGo">Mix voice + music</button>
+          </div>
+        </div>
+        <div id="mResult" class="ex-result"></div>
+      </div>
+      <div class="ex-body hidden" id="ex-video">
+        <div class="lab-grid">
+          <div>
+            <label class="lbl">Format</label>
+            <div class="seg" id="vAspect"><button data-v="16:9" class="on">16:9 · YouTube video</button><button data-v="9:16">9:16 · Shorts / Reels</button></div>
+            <label class="lbl">Background</label>
+            <div class="bg-swatches" id="vBg"></div>
+            <label class="drop small-drop"><input type="file" id="vBgFile" accept="image/*" hidden /><b>+ Use my own image</b> <span class="muted small" id="vBgName">jpg / png</span></label>
+            <label class="lbl">Title on screen <span class="muted">(optional)</span></label>
+            <input id="vTitle" placeholder="e.g. 5 Facts About Kerala" />
+          </div>
+          <div>
+            <label class="lbl">Subtitle style</label>
+            <select id="vSubStyle"><option value="box">White on dark box</option><option value="outline">White with outline</option><option value="yellow">Yellow with outline</option><option value="none">No subtitles</option></select>
+            <label class="lbl">Subtitle size</label>
+            <select id="vSubSize"><option value="1">Normal</option><option value="1.25" selected>Large</option><option value="1.5">Extra large</option></select>
+            <label class="lbl">Waveform colour</label>
+            <input type="color" id="vWave" value="#7c5cff" class="color-in" />
+            <canvas id="vPreview" class="v-preview" width="480" height="270"></canvas>
+            <button class="btn primary big" id="vGo">Render video</button>
+          </div>
+        </div>
+        <div id="vResult" class="ex-result"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast hidden" id="toast"></div>
+  <script src="/app.js" type="module"></script>
+</body>
+</html>

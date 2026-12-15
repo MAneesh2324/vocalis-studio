@@ -1,0 +1,14 @@
+{
+  "name": "vocalis-studio",
+  "version": "1.0.0",
+  "description": "Local AI voice studio: many TTS voices + AI script writing (Claude, OpenAI, Gemini, Ollama, any OpenAI-compatible API)",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "kokoro-js": "^1.2.1"
+  }
+}
